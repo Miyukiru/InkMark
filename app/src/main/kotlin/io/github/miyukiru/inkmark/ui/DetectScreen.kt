@@ -98,7 +98,7 @@ fun DetectScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "这张图片可能没有写入隐形水印，也可能经过了裁剪、旋转、大幅缩放或截图等处理，导致隐藏的信息丢失。",
+                        text = "这张图片可能没有写入隐形水印，也可能经过了旋转、大幅缩放、重绘或刻意去除等处理，导致隐藏的信息丢失。",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -108,7 +108,7 @@ fun DetectScreen(
 
         SectionCard(title = "说明") {
             Text(
-                text = "隐形水印保存在图像的亮度信息中，肉眼不可见，对 JPEG 压缩有一定耐受性。它适合做来源标记与初步溯源，但经过裁剪、旋转、重绘或刻意去除后可能无法恢复。",
+                text = "隐形水印保存在图像的亮度信息中，肉眼不可见，对 JPEG 压缩、裁切、局部遮挡、噪声与常见滤镜有较好的耐受性。它适合做来源标记与初步溯源，但经过旋转、大幅缩放、重绘或刻意去除后可能无法恢复。",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

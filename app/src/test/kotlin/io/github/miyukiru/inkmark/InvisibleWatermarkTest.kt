@@ -21,18 +21,74 @@ class InvisibleWatermarkTest {
     private val height = 480
     private val payload = "InkMark|Evelyn|2026-12-15"
 
-    private fun sourcePixels(): IntArray {
+    private fun sourcePixels(w: Int = width, h: Int = height): IntArray {
         val random = Random(42)
-        val pixels = IntArray(width * height)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val r = (40 + x * 180 / width + random.nextInt(24)).coerceIn(0, 255)
-                val g = (70 + y * 150 / height + random.nextInt(24)).coerceIn(0, 255)
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val r = (40 + x * 180 / w + random.nextInt(24)).coerceIn(0, 255)
+                val g = (70 + y * 150 / h + random.nextInt(24)).coerceIn(0, 255)
                 val b = (110 + ((x + y) % 90) + random.nextInt(24)).coerceIn(0, 255)
-                pixels[y * width + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                pixels[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
         }
         return pixels
+    }
+
+    private fun crop(pixels: IntArray, w: Int, left: Int, top: Int, cw: Int, ch: Int): IntArray {
+        val out = IntArray(cw * ch)
+        for (y in 0 until ch) {
+            System.arraycopy(pixels, (top + y) * w + left, out, y * cw, cw)
+        }
+        return out
+    }
+
+    private fun transform(pixels: IntArray, fn: (Int, Int, Int) -> Triple<Int, Int, Int>): IntArray {
+        return IntArray(pixels.size) { i ->
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val (nr, ng, nb) = fn(r, g, b)
+            (0xFF shl 24) or (nr.coerceIn(0, 255) shl 16) or (ng.coerceIn(0, 255) shl 8) or nb.coerceIn(0, 255)
+        }
+    }
+
+    private fun blur5x5(pixels: IntArray, w: Int, h: Int): IntArray {
+        val weights = intArrayOf(1, 4, 6, 4, 1)
+        val tmp = IntArray(w * h)
+        val out = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var r = 0; var g = 0; var b = 0; var sum = 0
+                for (k in -2..2) {
+                    val xx = (x + k).coerceIn(0, w - 1)
+                    val c = pixels[y * w + xx]
+                    val wt = weights[k + 2]
+                    r += ((c ushr 16) and 0xFF) * wt
+                    g += ((c ushr 8) and 0xFF) * wt
+                    b += (c and 0xFF) * wt
+                    sum += wt
+                }
+                tmp[y * w + x] = (0xFF shl 24) or ((r / sum) shl 16) or ((g / sum) shl 8) or (b / sum)
+            }
+        }
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var r = 0; var g = 0; var b = 0; var sum = 0
+                for (k in -2..2) {
+                    val yy = (y + k).coerceIn(0, h - 1)
+                    val c = tmp[yy * w + x]
+                    val wt = weights[k + 2]
+                    r += ((c ushr 16) and 0xFF) * wt
+                    g += ((c ushr 8) and 0xFF) * wt
+                    b += (c and 0xFF) * wt
+                    sum += wt
+                }
+                out[y * w + x] = (0xFF shl 24) or ((r / sum) shl 16) or ((g / sum) shl 8) or (b / sum)
+            }
+        }
+        return out
     }
 
     private fun psnr(a: IntArray, b: IntArray): Double {
@@ -154,6 +210,81 @@ class InvisibleWatermarkTest {
         val result = InvisibleWatermarkCore.extractPixels(jpegRoundTrip(pixels, 0.95f, w, h), w, h)
         assertTrue(result.found)
         assertEquals(payload, result.payload)
+    }
+
+    @Test
+    fun survivesCropping() {
+        val w = 800
+        val h = 600
+        val embedded = sourcePixels(w, h)
+        assertTrue(InvisibleWatermarkCore.embedPixels(embedded, w, h, payload))
+        // 非 8 对齐偏移的裁切
+        val cropped = crop(embedded, w, 37, 53, 600, 480)
+        val direct = InvisibleWatermarkCore.extractPixels(cropped, 600, 480)
+        assertTrue("crop direct failed", direct.found)
+        assertEquals(payload, direct.payload)
+        val jpegCropped = jpegRoundTrip(cropped, 0.9f, 600, 480)
+        val afterJpeg = InvisibleWatermarkCore.extractPixels(jpegCropped, 600, 480)
+        assertTrue("crop + jpeg failed", afterJpeg.found)
+        assertEquals(payload, afterJpeg.payload)
+    }
+
+    @Test
+    fun survivesNoiseAndOverlay() {
+        val w = 800
+        val h = 600
+        val embedded = sourcePixels(w, h)
+        assertTrue(InvisibleWatermarkCore.embedPixels(embedded, w, h, payload))
+
+        val random = Random(99)
+        val noisy = IntArray(embedded.size) { i ->
+            val c = embedded[i]
+            val r = (((c ushr 16) and 0xFF) + random.nextGaussian() * 12).toInt().coerceIn(0, 255)
+            val g = (((c ushr 8) and 0xFF) + random.nextGaussian() * 12).toInt().coerceIn(0, 255)
+            val b = ((c and 0xFF) + random.nextGaussian() * 12).toInt().coerceIn(0, 255)
+            (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val noiseResult = InvisibleWatermarkCore.extractPixels(noisy, w, h)
+        assertTrue("noise failed", noiseResult.found)
+        assertEquals(payload, noiseResult.payload)
+
+        val overlaid = embedded.copyOf()
+        for (y in 0 until h) {
+            for (x in 0 until (w * 40 / 100)) {
+                overlaid[y * w + x] = 0xFFE02020.toInt()
+            }
+        }
+        val overlayResult = InvisibleWatermarkCore.extractPixels(overlaid, w, h)
+        assertTrue("overlay failed", overlayResult.found)
+        assertEquals(payload, overlayResult.payload)
+    }
+
+    @Test
+    fun survivesCommonFilters() {
+        val w = 800
+        val h = 600
+        val embedded = sourcePixels(w, h)
+        assertTrue(InvisibleWatermarkCore.embedPixels(embedded, w, h, payload))
+
+        val bright = transform(embedded) { r, g, b -> Triple((r * 1.2).toInt(), (g * 1.2).toInt(), (b * 1.2).toInt()) }
+        assertTrue(InvisibleWatermarkCore.extractPixels(bright, w, h).found)
+
+        val contrast = transform(embedded) { r, g, b ->
+            val f = { v: Int -> ((v - 128) * 1.2 + 128).toInt() }
+            Triple(f(r), f(g), f(b))
+        }
+        assertTrue(InvisibleWatermarkCore.extractPixels(contrast, w, h).found)
+
+        val gray = transform(embedded) { r, g, b ->
+            val y = (0.299 * r + 0.587 * g + 0.114 * b).toInt()
+            Triple(y, y, y)
+        }
+        assertTrue(InvisibleWatermarkCore.extractPixels(gray, w, h).found)
+
+        val blurred = blur5x5(embedded, w, h)
+        val blurResult = InvisibleWatermarkCore.extractPixels(blurred, w, h)
+        assertTrue("blur failed", blurResult.found)
+        assertEquals(payload, blurResult.payload)
     }
 
     @Test
