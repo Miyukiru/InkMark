@@ -17,7 +17,7 @@ class Prefs(context: Context) {
 object AppInfo {
     const val APP_NAME = "墨印"
     const val APP_NAME_EN = "InkMark"
-    const val VERSION = "1.0.0"
+    const val VERSION = "1.0.1"
     const val AUTHOR = "Evelyn"
     const val QQ = "3633190269"
     const val EMAIL = "evelynrose520@sina.com"

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -147,17 +151,21 @@ fun EditorScreen(
         }
 
         SectionCard(title = "预设") {
-            Row(
+            LazyHorizontalGrid(
+                rows = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .height(152.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                WatermarkPresets.all.forEach { preset ->
+                items(WatermarkPresets.all, key = { it.id }) { preset ->
                     val selected = preset.id == selectedPresetId
                     Card(
                         onClick = { onApplyPreset(preset) },
-                        modifier = Modifier.width(132.dp),
+                        modifier = Modifier
+                            .width(132.dp)
+                            .fillMaxHeight(),
                         cornerRadius = 14.dp,
                         insideMargin = PaddingValues(12.dp),
                         colors = if (selected) {

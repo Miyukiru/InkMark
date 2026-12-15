@@ -54,7 +54,7 @@ object WatermarkRenderer {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
             this.typeface = typeface
             this.textSize = textSize
-            this.color = Color.WHITE
+            this.color = config.colorArgb
             this.alpha = alpha
             letterSpacing = config.letterSpacing
             textAlign = Paint.Align.LEFT
