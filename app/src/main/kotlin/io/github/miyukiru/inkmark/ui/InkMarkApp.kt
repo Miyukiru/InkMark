@@ -162,7 +162,6 @@ fun InkMarkApp() {
                     result.onSuccess { font ->
                         fonts = FontRepository.listFonts(context)
                         config = config.copy(fontId = font.id)
-                        selectedPresetId = WatermarkPresets.CUSTOM_ID
                         showMessage("已导入字体：${font.displayName}")
                     }.onFailure { error ->
                         showMessage("字体导入失败：${error.message ?: "未知错误"}")
@@ -192,7 +191,6 @@ fun InkMarkApp() {
 
     val updateConfig: (io.github.miyukiru.inkmark.data.WatermarkConfig) -> Unit = { newConfig ->
         config = newConfig
-        selectedPresetId = WatermarkPresets.CUSTOM_ID
     }
 
     val saveImage: () -> Unit = {

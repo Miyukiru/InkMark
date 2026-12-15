@@ -84,10 +84,12 @@ object WatermarkRenderer {
     ) {
         val lines = text.split('\n').map { it.ifEmpty { " " } }
         val metrics = paint.fontMetrics
-        val lineStep = (metrics.descent - metrics.ascent) * 1.12f
+        val lineHeight = metrics.descent - metrics.ascent
+        val lineStep = lineHeight * 1.12f
         val lineWidths = lines.map { paint.measureText(it) }
         val blockWidth = lineWidths.maxOrNull() ?: 0f
-        val blockHeight = lineStep * lines.size
+        // 首行只占一行字高，其余行按行距累加，保证底边与边距精确对齐。
+        val blockHeight = lineHeight + lineStep * (lines.size - 1)
 
         val margin = shortSide * config.marginRatio
         val left = when (config.position) {
