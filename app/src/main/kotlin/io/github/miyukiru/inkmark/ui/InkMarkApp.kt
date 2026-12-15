@@ -35,6 +35,8 @@ import androidx.core.view.WindowCompat
 import io.github.miyukiru.inkmark.data.AppInfo
 import io.github.miyukiru.inkmark.data.FontRepository
 import io.github.miyukiru.inkmark.data.ImageRepository
+import io.github.miyukiru.inkmark.data.InvisibleWatermark
+import io.github.miyukiru.inkmark.data.InvisibleWatermarkCore
 import io.github.miyukiru.inkmark.data.Prefs
 import io.github.miyukiru.inkmark.data.WatermarkPresets
 import io.github.miyukiru.inkmark.data.WatermarkRenderer
@@ -94,6 +96,8 @@ fun InkMarkApp() {
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRendering by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+    var detectResult by remember { mutableStateOf<InvisibleWatermarkCore.ExtractResult?>(null) }
+    var isDetecting by remember { mutableStateOf(false) }
 
     var showDisclaimer by remember { mutableStateOf(!prefs.disclaimerDontShow) }
     var disclaimerDontShow by remember { mutableStateOf(false) }
@@ -147,6 +151,28 @@ fun InkMarkApp() {
         }
     }
 
+    val detectPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isDetecting = true
+                detectResult = null
+                try {
+                    val decoded = ImageRepository.decodeBitmap(context, uri)
+                    val result = withContext(Dispatchers.Default) {
+                        InvisibleWatermark.extract(decoded)
+                    }
+                    detectResult = result
+                } catch (e: Exception) {
+                    showMessage("图片读取失败：${e.message ?: "未知错误"}")
+                } finally {
+                    isDetecting = false
+                }
+            }
+        }
+    }
+
     val fontPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
@@ -183,8 +209,14 @@ fun InkMarkApp() {
         fontPicker.launch(arrayOf("*/*"))
     }
 
+    val pickDetectImage: () -> Unit = {
+        detectPicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
+    }
+
     val applyPreset: (io.github.miyukiru.inkmark.data.WatermarkPreset) -> Unit = { preset ->
-        config = preset.config
+        config = preset.config.copy(invisibleWatermark = config.invisibleWatermark)
         selectedPresetId = preset.id
         showMessage("已应用预设：${preset.name}")
     }
@@ -200,11 +232,21 @@ fun InkMarkApp() {
                 isSaving = true
                 try {
                     val typeface = FontRepository.loadTypeface(context, config.fontId)
-                    val result = withContext(Dispatchers.Default) {
-                        WatermarkRenderer.render(source, config, typeface)
+                    val invisible = config.invisibleWatermark
+                    val saveResult = withContext(Dispatchers.Default) {
+                        val rendered = WatermarkRenderer.render(source, config, typeface)
+                        val embedded = invisible &&
+                            InvisibleWatermark.embed(rendered, InvisibleWatermark.defaultPayload()) != null
+                        rendered to embedded
                     }
+                    val (result, embedded) = saveResult
+                    val wantedInvisible = invisible
                     ImageRepository.saveToGallery(context, result)
-                    showMessage("已保存到相册 Pictures/InkMark")
+                    when {
+                        wantedInvisible && embedded -> showMessage("已保存到相册 Pictures/InkMark，已嵌入隐形水印")
+                        wantedInvisible && !embedded -> showMessage("已保存到相册，但图片尺寸过小，未能嵌入隐形水印")
+                        else -> showMessage("已保存到相册 Pictures/InkMark")
+                    }
                 } catch (e: Exception) {
                     showMessage("保存失败：${e.message ?: "未知错误"}")
                 } finally {
@@ -348,6 +390,10 @@ fun InkMarkApp() {
                             },
                             onOpenAbout = { route = "about" },
                             onOpenPrivacy = { route = "privacy" },
+                            onOpenDetect = {
+                                detectResult = null
+                                route = "detect"
+                            },
                             onShowDisclaimer = {
                                 disclaimerDontShow = false
                                 showDisclaimer = true
@@ -369,7 +415,11 @@ fun InkMarkApp() {
                 }
             }
         } else {
-            val title = if (route == "about") "关于墨印" else "隐私政策"
+            val title = when (route) {
+                "about" -> "关于墨印"
+                "privacy" -> "隐私政策"
+                else -> "检测隐形水印"
+            }
             Scaffold(
                 topBar = {
                     SmallTopAppBar(
@@ -415,8 +465,14 @@ fun InkMarkApp() {
                                 }
                             },
                         )
-                    } else {
+                    } else if (route == "privacy") {
                         PrivacyScreen()
+                    } else {
+                        DetectScreen(
+                            result = detectResult,
+                            isDetecting = isDetecting,
+                            onPickImage = pickDetectImage,
+                        )
                     }
                 }
             }

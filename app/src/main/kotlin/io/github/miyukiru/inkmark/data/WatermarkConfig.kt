@@ -27,6 +27,7 @@ data class WatermarkConfig(
     val shadow: Boolean = true,
     val background: Boolean = false,
     val tile: Boolean = false,
+    val invisibleWatermark: Boolean = false,
 ) {
     val color: Color get() = Color(colorArgb)
 }

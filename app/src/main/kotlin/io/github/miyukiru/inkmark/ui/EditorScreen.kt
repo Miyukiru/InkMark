@@ -210,6 +210,15 @@ fun EditorScreen(
             )
         }
 
+        SectionCard(title = "隐形水印") {
+            ToggleRow(
+                label = "嵌入隐形水印",
+                summary = "保存时写入不可见的来源信息，可在设置的工具中检测；仅保存时生效，不影响预览观感。",
+                checked = config.invisibleWatermark,
+                onCheckedChange = { onConfigChange(config.copy(invisibleWatermark = it)) },
+            )
+        }
+
         SectionCard(title = "水印字体") {
             Row(
                 modifier = Modifier

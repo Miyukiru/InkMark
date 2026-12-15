@@ -40,6 +40,7 @@ fun SettingsScreen(
     onDeleteFont: (WatermarkFont) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenPrivacy: () -> Unit,
+    onOpenDetect: () -> Unit,
     onShowDisclaimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -150,6 +151,10 @@ fun SettingsScreen(
             ) {
                 Text("导入字体（TTF / OTF）", style = MiuixTheme.textStyles.button)
             }
+        }
+
+        SectionCard(title = "工具") {
+            SettingsLinkRow(label = "检测隐形水印", onClick = onOpenDetect)
         }
 
         SectionCard(title = "关于") {

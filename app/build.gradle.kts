@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.miyukiru.inkmark"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.3-alpha.1"
     }
 
     buildTypes {
@@ -62,4 +62,5 @@ dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons.symbol)
+    testImplementation("junit:junit:4.13.2")
 }
