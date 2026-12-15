@@ -217,6 +217,21 @@ fun EditorScreen(
                 checked = config.invisibleWatermark,
                 onCheckedChange = { onConfigChange(config.copy(invisibleWatermark = it)) },
             )
+            if (config.invisibleWatermark) {
+                Spacer(Modifier.height(10.dp))
+                WatermarkTextField(
+                    text = config.invisibleText,
+                    onTextChange = { onConfigChange(config.copy(invisibleText = it)) },
+                    label = "隐形水印文字",
+                    maxLines = 2,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "留空时写入默认内容 InkMark · 作者 · 日期；支持 {date}、{time}、{datetime}、{year}、{model} 变量，最多 48 字节。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
 
         SectionCard(title = "水印字体") {
@@ -462,6 +477,8 @@ fun EditorScreen(
 private fun WatermarkTextField(
     text: String,
     onTextChange: (String) -> Unit,
+    label: String = "水印文字",
+    maxLines: Int = 4,
 ) {
     val state = rememberTextFieldState(initialText = text)
     val currentText by rememberUpdatedState(text)
@@ -483,9 +500,9 @@ private fun WatermarkTextField(
     TextField(
         state = state,
         modifier = Modifier.fillMaxWidth(),
-        label = "水印文字",
+        label = label,
         useLabelAsPlaceholder = true,
-        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
     )
 }
 

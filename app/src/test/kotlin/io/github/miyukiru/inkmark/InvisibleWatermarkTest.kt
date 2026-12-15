@@ -288,6 +288,20 @@ class InvisibleWatermarkTest {
     }
 
     @Test
+    fun longPayloadIsTruncatedAtCharBoundary() {
+        val w = 800
+        val h = 600
+        val pixels = sourcePixels(w, h)
+        val text = "墨印隐形水印自定义内容测试文本墨印隐形水印自定义内容测试文本"
+        assertTrue(InvisibleWatermarkCore.embedPixels(pixels, w, h, text))
+        val result = InvisibleWatermarkCore.extractPixels(pixels, w, h)
+        assertTrue(result.found)
+        val extracted = result.payload.orEmpty()
+        assertEquals(16, extracted.length)
+        assertTrue(text.startsWith(extracted))
+    }
+
+    @Test
     fun hammingCorrectsSingleBitErrors() {
         val random = Random(7)
         val data = IntArray(440) { random.nextInt(2) }

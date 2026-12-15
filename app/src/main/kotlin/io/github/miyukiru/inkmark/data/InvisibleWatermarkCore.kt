@@ -30,7 +30,11 @@ object InvisibleWatermarkCore {
     private const val BITS_PER_BLOCK = 4
     private const val SLOTS_PER_COPY = CODED_BITS / BITS_PER_BLOCK
     private const val SLOT_STRIDE = 37
-    private const val AMPLITUDE = 9f
+    private const val AMPLITUDE_MIN = 5.5f
+    private const val AMPLITUDE_MAX = 9.5f
+    private const val AMPLITUDE_REF = (AMPLITUDE_MIN + AMPLITUDE_MAX) / 2f
+    private const val TEXTURE_LOW = 1.5f
+    private const val TEXTURE_HIGH = 18f
     private const val MAX_COMPENSATION_ITERATIONS = 4
     private const val PROBE_BLOCKS = 1024
     private const val MAX_OFFSET_CANDIDATES = 8
@@ -82,6 +86,7 @@ object InvisibleWatermarkCore {
         val target = FloatArray(BITS_PER_BLOCK)
         val delta = FloatArray(BITS_PER_BLOCK)
         val actual = FloatArray(BITS_PER_BLOCK)
+        var amplitude = AMPLITUDE_MIN
     }
 
     private class ExtractWorkspace {
@@ -98,7 +103,7 @@ object InvisibleWatermarkCore {
         payload: String,
         key: Int = DEFAULT_KEY,
     ): Boolean {
-        val bytes = payload.toByteArray(Charsets.UTF_8)
+        val bytes = truncateUtf8(payload, PAYLOAD_CAPACITY)
         if (bytes.isEmpty()) return false
         val packet = buildPacket(bytes)
         val scrambled = scrambleBits(encodeHamming(bytesToBits(packet)), key)
@@ -289,7 +294,7 @@ object InvisibleWatermarkCore {
         for (i in sums.indices) {
             val count = counts[i]
             if (count > 0) {
-                val mean = abs(sums[i] / count) / AMPLITUDE
+                val mean = abs(sums[i] / count) / AMPLITUDE_REF
                 total += mean.coerceIn(0f, 1f)
                 used++
             }
@@ -311,6 +316,14 @@ object InvisibleWatermarkCore {
         var sum = 0f
         for (i in a.indices) sum += a[i] * b[i]
         return sum
+    }
+
+    private fun truncateUtf8(text: String, maxBytes: Int): ByteArray {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return bytes
+        var end = text.length
+        while (end > 0 && text.substring(0, end).toByteArray(Charsets.UTF_8).size > maxBytes) end--
+        return text.substring(0, end).toByteArray(Charsets.UTF_8)
     }
 
     private fun buildPacket(payload: ByteArray): ByteArray {
@@ -454,10 +467,24 @@ object InvisibleWatermarkCore {
             cr[i] = 0.5f * r - 0.418688f * g - 0.081312f * b
             alpha[i] = color and 0xFF000000.toInt()
         }
+        // 按块内纹理强度自适应调整写入幅度：平坦区域用更小幅度，避免出现可见噪点；
+        // 纹理区域可以用较大幅度，细节本身会掩蔽水印。
+        var mean = 0f
+        for (i in 0 until 64) mean += y[i]
+        mean /= 64f
+        var variance = 0f
+        for (i in 0 until 64) {
+            val d = y[i] - mean
+            variance += d * d
+        }
+        val sigma = sqrt(variance / 64f)
+        val texture = ((sigma - TEXTURE_LOW) / (TEXTURE_HIGH - TEXTURE_LOW)).coerceIn(0f, 1f)
+        val amplitude = AMPLITUDE_MIN + (AMPLITUDE_MAX - AMPLITUDE_MIN) * texture
+        ws.amplitude = amplitude
         for (c in 0 until BITS_PER_BLOCK) {
             val orig = dot(y, BASIS[c])
             ws.orig[c] = orig
-            val target = orig + if (bits[c] == 0) AMPLITUDE else -AMPLITUDE
+            val target = orig + if (bits[c] == 0) amplitude else -amplitude
             ws.target[c] = target
             ws.delta[c] = target - orig
         }
@@ -489,7 +516,7 @@ object InvisibleWatermarkCore {
             for (c in 0 until BITS_PER_BLOCK) {
                 val target = ws.target[c]
                 val updated = (ws.orig[c] + ws.delta[c] + (target - ws.actual[c]))
-                    .coerceIn(target - AMPLITUDE, target + AMPLITUDE)
+                    .coerceIn(target - ws.amplitude, target + ws.amplitude)
                 ws.delta[c] = updated - ws.orig[c]
             }
             iteration++

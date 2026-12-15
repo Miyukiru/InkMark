@@ -28,6 +28,7 @@ data class WatermarkConfig(
     val background: Boolean = false,
     val tile: Boolean = false,
     val invisibleWatermark: Boolean = false,
+    val invisibleText: String = "",
 ) {
     val color: Color get() = Color(colorArgb)
 }

@@ -216,7 +216,11 @@ fun InkMarkApp() {
     }
 
     val applyPreset: (io.github.miyukiru.inkmark.data.WatermarkPreset) -> Unit = { preset ->
-        config = preset.config.copy(invisibleWatermark = config.invisibleWatermark)
+        config = preset.config.copy(
+            fontId = config.fontId,
+            invisibleWatermark = config.invisibleWatermark,
+            invisibleText = config.invisibleText,
+        )
         selectedPresetId = preset.id
         showMessage("已应用预设：${preset.name}")
     }
@@ -233,10 +237,16 @@ fun InkMarkApp() {
                 try {
                     val typeface = FontRepository.loadTypeface(context, config.fontId)
                     val invisible = config.invisibleWatermark
+                    val customInvisible = config.invisibleText.trim()
                     val saveResult = withContext(Dispatchers.Default) {
                         val rendered = WatermarkRenderer.render(source, config, typeface)
+                        val payload = if (customInvisible.isEmpty()) {
+                            InvisibleWatermark.defaultPayload()
+                        } else {
+                            WatermarkRenderer.resolveText(customInvisible)
+                        }
                         val embedded = invisible &&
-                            InvisibleWatermark.embed(rendered, InvisibleWatermark.defaultPayload()) != null
+                            InvisibleWatermark.embed(rendered, payload) != null
                         rendered to embedded
                     }
                     val (result, embedded) = saveResult
