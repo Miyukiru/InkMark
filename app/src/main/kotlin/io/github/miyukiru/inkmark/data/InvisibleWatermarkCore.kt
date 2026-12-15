@@ -20,9 +20,14 @@ object InvisibleWatermarkCore {
     private const val HEADER_SIZE = 3
     private const val PACKET_SIZE = HEADER_SIZE + PAYLOAD_CAPACITY + 4
     private const val PACKET_BITS = PACKET_SIZE * 8
-    private const val MAX_REPEAT = 9
+    private const val HAMMING_DATA_BITS = 11
+    private const val HAMMING_CODE_BITS = 15
+    private const val HAMMING_GROUPS = PACKET_BITS / HAMMING_DATA_BITS
+    private const val CODED_BITS = HAMMING_GROUPS * HAMMING_CODE_BITS
+    private const val MAX_REPEAT = 12
     private const val BITS_PER_BLOCK = 4
     private const val DELTA = 30f
+    private const val MAX_COMPENSATION_ITERATIONS = 4
 
     /** 选取的中频系数位置 (v, u)，兼顾不可见性与抗 JPEG 压缩能力。 */
     private val COEFF_POSITIONS = arrayOf(
@@ -60,15 +65,15 @@ object InvisibleWatermarkCore {
         val bytes = payload.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) return false
         val packet = buildPacket(bytes)
-        val bits = bytesToBits(packet)
+        val bits = encodeHamming(bytesToBits(packet))
 
         val blocksX = width / BLOCK
         val blocksY = height / BLOCK
         if (blocksX <= 0 || blocksY <= 0) return false
         val totalBlocks = blocksX * blocksY
-        val repeat = minOf(MAX_REPEAT, totalBlocks * BITS_PER_BLOCK / PACKET_BITS)
+        val repeat = minOf(MAX_REPEAT, totalBlocks * BITS_PER_BLOCK / CODED_BITS)
         if (repeat < 1) return false
-        val totalSlots = PACKET_BITS * repeat
+        val totalSlots = CODED_BITS * repeat
         val neededBlocks = (totalSlots + BITS_PER_BLOCK - 1) / BITS_PER_BLOCK
         val sequence = BlockSequence(totalBlocks, key)
         val block = IntArray(BLOCK * BLOCK)
@@ -80,7 +85,7 @@ object InvisibleWatermarkCore {
             for (c in 0 until BITS_PER_BLOCK) {
                 val slot = baseSlot + c
                 if (slot < totalSlots) {
-                    slotBits[c] = bits[slot % PACKET_BITS]
+                    slotBits[c] = bits[slot % CODED_BITS]
                     count = c + 1
                 }
             }
@@ -105,13 +110,13 @@ object InvisibleWatermarkCore {
         val blocksY = height / BLOCK
         if (blocksX <= 0 || blocksY <= 0) return ExtractResult(false)
         val totalBlocks = blocksX * blocksY
-        val repeat = minOf(MAX_REPEAT, totalBlocks * BITS_PER_BLOCK / PACKET_BITS)
+        val repeat = minOf(MAX_REPEAT, totalBlocks * BITS_PER_BLOCK / CODED_BITS)
         if (repeat < 1) return ExtractResult(false)
-        val totalSlots = PACKET_BITS * repeat
+        val totalSlots = CODED_BITS * repeat
         val neededBlocks = (totalSlots + BITS_PER_BLOCK - 1) / BITS_PER_BLOCK
         val sequence = BlockSequence(totalBlocks, key)
-        val softSums = FloatArray(PACKET_BITS)
-        val counts = IntArray(PACKET_BITS)
+        val softSums = FloatArray(CODED_BITS)
+        val counts = IntArray(CODED_BITS)
         val block = IntArray(BLOCK * BLOCK)
         val luma = FloatArray(BLOCK * BLOCK)
         val dct = FloatArray(BLOCK * BLOCK)
@@ -135,22 +140,22 @@ object InvisibleWatermarkCore {
                 if (slot >= totalSlots) break
                 val pos = COEFF_POSITIONS[c]
                 val value = dct[pos[0] * BLOCK + pos[1]]
-                val bitIndex = slot % PACKET_BITS
+                val bitIndex = slot % CODED_BITS
                 softSums[bitIndex] += softDetect(value)
                 counts[bitIndex]++
             }
         }
 
-        val bits = IntArray(PACKET_BITS)
+        val codedBits = IntArray(CODED_BITS)
         var confidenceSum = 0f
-        for (i in 0 until PACKET_BITS) {
+        for (i in 0 until CODED_BITS) {
             val count = counts[i].coerceAtLeast(1)
             val sum = softSums[i]
-            bits[i] = if (sum >= 0f) 0 else 1
+            codedBits[i] = if (sum >= 0f) 0 else 1
             confidenceSum += abs(sum) / count
         }
-        val confidence = confidenceSum / PACKET_BITS
-        val packet = bitsToBytes(bits)
+        val confidence = confidenceSum / CODED_BITS
+        val packet = bitsToBytes(decodeHamming(codedBits))
         val payload = parsePacket(packet)
         return ExtractResult(payload != null, payload, confidence)
     }
@@ -248,34 +253,116 @@ object InvisibleWatermarkCore {
         val y = FloatArray(BLOCK * BLOCK)
         val cb = FloatArray(BLOCK * BLOCK)
         val cr = FloatArray(BLOCK * BLOCK)
+        val alpha = IntArray(BLOCK * BLOCK)
         for (i in block.indices) {
             val color = block[i]
             val r = (color ushr 16) and 0xFF
             val g = (color ushr 8) and 0xFF
             val b = color and 0xFF
-            y[i] = (0.299f * r + 0.587f * g + 0.114f * b)
-            cb[i] = 128f - 0.168736f * r - 0.331264f * g + 0.5f * b
-            cr[i] = 128f + 0.5f * r - 0.418688f * g - 0.081312f * b
+            y[i] = 0.299f * r + 0.587f * g + 0.114f * b
+            cb[i] = 128f - 0.168736f * r - 0.331264f * g + 0.5f * b - 128f
+            cr[i] = 128f + 0.5f * r - 0.418688f * g - 0.081312f * b - 128f
+            alpha[i] = color and 0xFF000000.toInt()
         }
         val dct = FloatArray(BLOCK * BLOCK)
         forwardDct(y, dct)
+        val targets = FloatArray(count)
+        val indices = IntArray(count)
         for (c in 0 until count) {
             val pos = COEFF_POSITIONS[c]
             val idx = pos[0] * BLOCK + pos[1]
-            dct[idx] = quantize(dct[idx], bits[c])
+            indices[c] = idx
+            targets[c] = quantize(dct[idx], bits[c])
+            dct[idx] = targets[c]
         }
-        inverseDct(dct, y)
-        for (i in block.indices) {
-            val newY = y[i]
-            val newCb = cb[i] - 128f
-            val newCr = cr[i] - 128f
-            val r = (newY + 1.402f * newCr).roundToInt().coerceIn(0, 255)
-            val g = (newY - 0.344136f * newCb - 0.714136f * newCr).roundToInt().coerceIn(0, 255)
-            val b = (newY + 1.772f * newCb).roundToInt().coerceIn(0, 255)
-            val alpha = block[i] and 0xFF000000.toInt()
-            block[i] = alpha or (r shl 16) or (g shl 8) or b
+
+        val rgb = IntArray(BLOCK * BLOCK)
+        val lumaOut = FloatArray(BLOCK * BLOCK)
+        val actual = FloatArray(BLOCK * BLOCK)
+        var iteration = 0
+        while (true) {
+            inverseDct(dct, y)
+            // 转回 RGB 后按 0..255 截断，再重新计算亮度，
+            // 与提取端读取到的像素保持一致（高光/暗部/饱和色块会触发截断）。
+            for (i in block.indices) {
+                val newCb = cb[i]
+                val newCr = cr[i]
+                val r = (y[i] + 1.402f * newCr).roundToInt().coerceIn(0, 255)
+                val g = (y[i] - 0.344136f * newCb - 0.714136f * newCr).roundToInt().coerceIn(0, 255)
+                val b = (y[i] + 1.772f * newCb).roundToInt().coerceIn(0, 255)
+                rgb[i] = alpha[i] or (r shl 16) or (g shl 8) or b
+                lumaOut[i] = 0.299f * r + 0.587f * g + 0.114f * b
+            }
+            forwardDct(lumaOut, actual)
+            var maxError = 0f
+            for (c in 0 until count) {
+                val error = targets[c] - actual[indices[c]]
+                if (abs(error) > abs(maxError)) maxError = error
+            }
+            if (abs(maxError) < 0.5f || iteration >= MAX_COMPENSATION_ITERATIONS) break
+            // 截断会让实际系数偏离目标，迭代补偿量化系数，保证写入后的像素仍落在目标量化格内。
+            for (c in 0 until count) {
+                val target = targets[c]
+                val updated = dct[indices[c]] + (target - actual[indices[c]])
+                dct[indices[c]] = updated.coerceIn(target - DELTA, target + DELTA)
+            }
+            iteration++
         }
+        for (i in block.indices) block[i] = rgb[i]
     }
+
+    internal fun encodeHamming(dataBits: IntArray): IntArray {
+        val out = IntArray(CODED_BITS)
+        val code = IntArray(HAMMING_CODE_BITS + 1)
+        for (g in 0 until HAMMING_GROUPS) {
+            val dataBase = g * HAMMING_DATA_BITS
+            var dataIndex = 0
+            for (pos in 1..HAMMING_CODE_BITS) {
+                if (isPowerOfTwo(pos)) continue
+                code[pos] = dataBits[dataBase + dataIndex] and 1
+                dataIndex++
+            }
+            for (parityPos in intArrayOf(1, 2, 4, 8)) {
+                var parity = 0
+                for (pos in 1..HAMMING_CODE_BITS) {
+                    if (pos != parityPos && (pos and parityPos) != 0) {
+                        parity = parity xor code[pos]
+                    }
+                }
+                code[parityPos] = parity
+            }
+            val outBase = g * HAMMING_CODE_BITS
+            for (pos in 1..HAMMING_CODE_BITS) out[outBase + pos - 1] = code[pos]
+        }
+        return out
+    }
+
+    internal fun decodeHamming(codedBits: IntArray): IntArray {
+        val out = IntArray(PACKET_BITS)
+        val code = IntArray(HAMMING_CODE_BITS + 1)
+        for (g in 0 until HAMMING_GROUPS) {
+            val base = g * HAMMING_CODE_BITS
+            var syndrome = 0
+            for (pos in 1..HAMMING_CODE_BITS) {
+                val bit = codedBits[base + pos - 1] and 1
+                code[pos] = bit
+                if (bit == 1) syndrome = syndrome xor pos
+            }
+            if (syndrome != 0 && syndrome <= HAMMING_CODE_BITS) {
+                code[syndrome] = code[syndrome] xor 1
+            }
+            val outBase = g * HAMMING_DATA_BITS
+            var dataIndex = 0
+            for (pos in 1..HAMMING_CODE_BITS) {
+                if (isPowerOfTwo(pos)) continue
+                out[outBase + dataIndex] = code[pos]
+                dataIndex++
+            }
+        }
+        return out
+    }
+
+    private fun isPowerOfTwo(value: Int): Boolean = value > 0 && (value and (value - 1)) == 0
 
     private fun forwardDct(input: FloatArray, output: FloatArray) {
         val tmp = FloatArray(BLOCK * BLOCK)

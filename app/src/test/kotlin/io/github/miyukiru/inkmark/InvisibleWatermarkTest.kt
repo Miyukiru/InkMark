@@ -1,6 +1,7 @@
 package io.github.miyukiru.inkmark
 
 import io.github.miyukiru.inkmark.data.InvisibleWatermarkCore
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,20 +47,27 @@ class InvisibleWatermarkTest {
         return 10 * log10(255.0 * 255.0 / mse)
     }
 
-    private fun toBufferedImage(pixels: IntArray): BufferedImage {
-        val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
-        image.setRGB(0, 0, width, height, pixels, 0, width)
+    private fun toBufferedImage(pixels: IntArray, w: Int = width, h: Int = height): BufferedImage {
+        val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+        image.setRGB(0, 0, w, h, pixels, 0, w)
         return image
     }
 
     private fun fromBufferedImage(image: BufferedImage): IntArray {
-        val pixels = IntArray(width * height)
-        image.getRGB(0, 0, width, height, pixels, 0, width)
+        val w = image.width
+        val h = image.height
+        val pixels = IntArray(w * h)
+        image.getRGB(0, 0, w, h, pixels, 0, w)
         for (i in pixels.indices) pixels[i] = pixels[i] or (0xFF shl 24)
         return pixels
     }
 
-    private fun jpegRoundTrip(pixels: IntArray, quality: Float): IntArray {
+    private fun jpegRoundTrip(
+        pixels: IntArray,
+        quality: Float,
+        w: Int = width,
+        h: Int = height,
+    ): IntArray {
         val writer = ImageIO.getImageWritersByFormatName("jpg").next()
         val param = writer.defaultWriteParam
         param.compressionMode = ImageWriteParam.MODE_EXPLICIT
@@ -67,7 +75,7 @@ class InvisibleWatermarkTest {
         val out = ByteArrayOutputStream()
         ImageIO.createImageOutputStream(out).use { ios ->
             writer.output = ios
-            writer.write(null, IIOImage(toBufferedImage(pixels), null, null), param)
+            writer.write(null, IIOImage(toBufferedImage(pixels, w, h), null, null), param)
         }
         writer.dispose()
         val decoded = ImageIO.read(ByteArrayInputStream(out.toByteArray()))
@@ -115,5 +123,51 @@ class InvisibleWatermarkTest {
         val result = InvisibleWatermarkCore.extractPixels(original, width, height)
         println("no watermark -> found=${result.found} confidence=${result.confidence}")
         assertFalse(result.found)
+    }
+
+    @Test
+    fun brightBackgroundSurvivesJpeg() {
+        val w = 1200
+        val h = 900
+        val pixels = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        for (y in 100 until 800 step 60) {
+            for (yy in y until y + 20) {
+                for (x in 100 until 900) pixels[yy * w + x] = 0xFF202020.toInt()
+            }
+        }
+        assertTrue(InvisibleWatermarkCore.embedPixels(pixels, w, h, payload))
+        for (q in listOf(0.95f, 0.85f, 0.8f)) {
+            val jpeg = jpegRoundTrip(pixels, q, w, h)
+            val result = InvisibleWatermarkCore.extractPixels(jpeg, w, h)
+            println("bright JPEG q=$q -> found=${result.found} confidence=${result.confidence} payload=${result.payload}")
+            assertTrue("bright failed at q=$q", result.found)
+            assertEquals(payload, result.payload)
+        }
+    }
+
+    @Test
+    fun pureWhiteImageSurvivesJpeg() {
+        val w = 1024
+        val h = 768
+        val pixels = IntArray(w * h) { 0xFFFFFFFF.toInt() }
+        assertTrue(InvisibleWatermarkCore.embedPixels(pixels, w, h, payload))
+        val result = InvisibleWatermarkCore.extractPixels(jpegRoundTrip(pixels, 0.95f, w, h), w, h)
+        assertTrue(result.found)
+        assertEquals(payload, result.payload)
+    }
+
+    @Test
+    fun hammingCorrectsSingleBitErrors() {
+        val random = Random(7)
+        val data = IntArray(440) { random.nextInt(2) }
+        val coded = InvisibleWatermarkCore.encodeHamming(data)
+        assertEquals(600, coded.size)
+        assertArrayEquals(data, InvisibleWatermarkCore.decodeHamming(coded))
+        val corrupted = coded.copyOf()
+        for (g in 0 until 40) {
+            val pos = random.nextInt(15)
+            corrupted[g * 15 + pos] = corrupted[g * 15 + pos] xor 1
+        }
+        assertArrayEquals(data, InvisibleWatermarkCore.decodeHamming(corrupted))
     }
 }
