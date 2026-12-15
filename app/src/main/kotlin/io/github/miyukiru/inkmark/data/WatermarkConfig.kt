@@ -174,5 +174,37 @@ object WatermarkPresets {
                 shadow = true,
             ),
         ),
+        WatermarkPreset(
+            id = "seal_mark",
+            name = "朱印落款",
+            tag = "印章",
+            description = "朱砂色小字落款，像一枚安静的印章，适合书画与日常记录。",
+            config = WatermarkConfig(
+                text = "墨印",
+                fontSizeRatio = 0.05f,
+                colorArgb = 0xFFD9534F.toInt(),
+                opacity = 0.9f,
+                position = WatermarkPosition.BottomEnd,
+                marginRatio = 0.05f,
+                letterSpacing = 0.18f,
+                shadow = false,
+            ),
+        ),
+        WatermarkPreset(
+            id = "film_subtitle",
+            name = "电影字幕",
+            tag = "字幕",
+            description = "下中双行字幕，上行叙事、下行日期，像电影结尾的一帧定格。",
+            config = WatermarkConfig(
+                text = "A MOMENT IN TIME\n{date}",
+                fontSizeRatio = 0.038f,
+                colorArgb = 0xFFFFFFFF.toInt(),
+                opacity = 0.9f,
+                position = WatermarkPosition.BottomCenter,
+                marginRatio = 0.055f,
+                letterSpacing = 0.12f,
+                shadow = true,
+            ),
+        ),
     )
 }

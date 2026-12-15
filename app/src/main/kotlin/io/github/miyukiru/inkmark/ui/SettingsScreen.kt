@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.miyukiru.inkmark.data.AppInfo
 import io.github.miyukiru.inkmark.data.WatermarkFont
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -161,7 +162,7 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "墨印 InkMark · 版本 1.0.0",
+            text = "墨印 InkMark · 版本 ${AppInfo.VERSION}",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier
