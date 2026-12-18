@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.miyukiru.inkmark"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.0.3-alpha.2"
+        versionCode = 7
+        versionName = "1.0.4"
     }
 
     buildTypes {

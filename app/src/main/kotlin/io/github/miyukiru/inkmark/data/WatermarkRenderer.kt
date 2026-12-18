@@ -132,6 +132,27 @@ object WatermarkRenderer {
         canvas.restore()
     }
 
+    /**
+     * 平铺水印的网格覆盖范围。
+     *
+     * 画布在绘制前会绕 [width]/2, [height]/2 旋转，而旋转不会移动这个中心点，
+     * 因此网格必须以画布中心为基准，而不是坐标系原点。用矩形外接圆半径
+     * (对角线的一半) 作为覆盖半径，可保证任意旋转角下都覆盖整个画面。
+     */
+    internal data class TileBounds(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+    )
+
+    internal fun tiledBounds(width: Float, height: Float): TileBounds {
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = kotlin.math.hypot(width.toDouble(), height.toDouble()).toFloat() / 2f
+        return TileBounds(cx - radius, cy - radius, cx + radius, cy + radius)
+    }
+
     private fun drawTiled(
         canvas: Canvas,
         width: Float,
@@ -152,14 +173,14 @@ object WatermarkRenderer {
         val stepY = textSize * 3.4f
         val rotation = if (config.rotation != 0f) config.rotation else -24f
 
+        val bounds = tiledBounds(width, height)
         canvas.save()
         canvas.rotate(rotation, width / 2f, height / 2f)
-        val radius = kotlin.math.hypot(width.toDouble(), height.toDouble()).toFloat() / 2f
-        var y = -radius
+        var y = bounds.top
         var row = 0
-        while (y < radius + stepY) {
-            var x = -radius - (if (row % 2 == 1) stepX / 2f else 0f)
-            while (x < radius + stepX) {
+        while (y < bounds.bottom + stepY) {
+            var x = bounds.left - (if (row % 2 == 1) stepX / 2f else 0f)
+            while (x < bounds.right + stepX) {
                 canvas.drawText(singleLine, x, y, tilePaint)
                 x += stepX
             }
